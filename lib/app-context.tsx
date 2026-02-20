@@ -7,6 +7,9 @@ import {
   useCallback,
   type ReactNode,
 } from "react"
+import { useAuth } from "./auth-provider"
+import { signUp, signIn, signOut } from "./auth.service"
+import { createClient } from "@/lib/supabase/client"
 import type {
   User,
   Club,
@@ -41,6 +44,7 @@ import {
 interface AppState {
   // Auth
   isAuthenticated: boolean
+  isLoading: boolean
   currentUser: User | null
   // Navegacao
   screen: Screen
@@ -66,8 +70,8 @@ interface AppActions {
     password: string
     avatar: string
     avatarUrl?: string
-  }) => { success: boolean; error?: string }
-  loginWithEmail: (email: string, password: string) => { success: boolean; error?: string }
+  }) => Promise<{ success: boolean; error?: string }>
+  loginWithEmail: (email: string, password: string) => Promise<{ success: boolean; error?: string }>
   logout: () => void
   updateProfile: (name: string, avatar: string, avatarUrl?: string) => void
   // Navegacao
@@ -114,9 +118,10 @@ export function useApp() {
 // Provider
 // ========================================
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
-  const [currentUser, setCurrentUser] = useState<User | null>(null)
-  const [registeredUsers, setRegisteredUsers] = useState<User[]>([])
+  const { user: authUser, signOut: authSignOut, refreshProfile, isLoading } = useAuth()
+  const currentUser = authUser
+  const isAuthenticated = !!authUser
+
   const [screen, setScreen] = useState<Screen>({ type: "home" })
   const [clubsState, setClubs] = useState<Club[]>(initialClubs)
   const [publicClubsState, setPublicClubs] = useState<Club[]>(initialPublicClubs)
@@ -125,66 +130,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [progressState, setProgress] = useState<ReadingProgress>(initialProgress)
   const [historyState] = useState(initialHistory)
 
-  // ---- Auth ----
-  const register = useCallback((data: {
-    name: string
-    email: string
-    password: string
-    avatar: string
-    avatarUrl?: string
-  }): { success: boolean; error?: string } => {
-    const emailLower = data.email.toLowerCase().trim()
-    // Verifica se email ja existe
-    const exists = registeredUsers.find((u) => u.email === emailLower)
-    if (exists) {
-      return { success: false, error: "Este email ja esta cadastrado." }
-    }
-    const user: User = {
-      id: `u-${Date.now()}`,
-      name: data.name.trim(),
-      email: emailLower,
-      password: data.password, // Em producao, usar hash (bcrypt)
-      avatar: data.avatar,
-      avatarUrl: data.avatarUrl,
-      streak: 0,
-      booksRead: 0,
-      clubsJoined: 0,
-      favoriteGenres: [],
-      badges: [],
-    }
-    setRegisteredUsers((prev) => [...prev, user])
-    setCurrentUser(user)
-    setIsAuthenticated(true)
-    return { success: true }
-  }, [registeredUsers])
+  // ---- Auth (Supabase - sessao em httpOnly cookies) ----
+  const register = useCallback(
+    async (data: {
+      name: string
+      email: string
+      password: string
+      avatar: string
+      avatarUrl?: string
+    }) => signUp(data),
+    []
+  )
 
-  const loginWithEmail = useCallback((email: string, password: string): { success: boolean; error?: string } => {
-    const emailLower = email.toLowerCase().trim()
-    const found = registeredUsers.find((u) => u.email === emailLower)
-    if (!found) {
-      return { success: false, error: "Nenhuma conta encontrada com este email." }
-    }
-    if (found.password !== password) {
-      return { success: false, error: "Senha incorreta. Tente novamente." }
-    }
-    setCurrentUser(found)
-    setIsAuthenticated(true)
-    return { success: true }
-  }, [registeredUsers])
+  const loginWithEmail = useCallback(
+    async (email: string, password: string) => signIn(email, password),
+    []
+  )
 
-  const logout = useCallback(() => {
-    setCurrentUser(null)
-    setIsAuthenticated(false)
+  const logout = useCallback(async () => {
+    await authSignOut()
     setScreen({ type: "home" })
-  }, [])
+  }, [authSignOut])
 
   const updateProfile = useCallback(
-    (name: string, avatar: string, avatarUrl?: string) => {
-      setCurrentUser((prev) =>
-        prev ? { ...prev, name, avatar, avatarUrl } : prev
-      )
+    async (name: string, avatar: string, avatarUrl?: string) => {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      await supabase
+        .from("profiles")
+        .update({ name, avatar, avatar_url: avatarUrl, updated_at: new Date().toISOString() })
+        .eq("id", user.id)
+      await refreshProfile()
     },
-    []
+    [refreshProfile]
   )
 
   // ---- Navegacao ----
@@ -530,6 +509,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value: AppContextType = {
     // State
     isAuthenticated,
+    isLoading,
     currentUser,
     screen,
     clubs: clubsState,

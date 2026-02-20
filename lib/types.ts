@@ -11,7 +11,6 @@ export interface User {
   id: string
   name: string
   email: string
-  password: string     // Em producao, nunca armazenar texto puro
   avatar: string       // Iniciais
   avatarUrl?: string   // URL da foto (base64 ou blob)
   streak: number       // Dias seguidos lendo

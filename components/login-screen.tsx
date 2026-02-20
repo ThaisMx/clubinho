@@ -86,7 +86,7 @@ export function LoginScreen() {
   }
 
   // ---- LOGIN handler ----
-  function handleLogin() {
+  async function handleLogin() {
     setLoginError("")
     if (!loginEmail.trim()) {
       setLoginError("Digite seu email.")
@@ -101,14 +101,14 @@ export function LoginScreen() {
       return
     }
     setLoginLoading(true)
-    // Simula delay de rede
-    setTimeout(() => {
-      const result = loginWithEmail(loginEmail, loginPassword)
-      setLoginLoading(false)
+    try {
+      const result = await loginWithEmail(loginEmail, loginPassword)
       if (!result.success) {
         setLoginError(result.error || "Erro ao entrar.")
       }
-    }, 600)
+    } finally {
+      setLoginLoading(false)
+    }
   }
 
   // ---- REGISTER step 1 -> 2 ----
@@ -138,23 +138,24 @@ export function LoginScreen() {
   }
 
   // ---- REGISTER final ----
-  function handleRegisterSubmit() {
+  async function handleRegisterSubmit() {
     setRegError("")
     setRegLoading(true)
-    setTimeout(() => {
-      const result = register({
+    try {
+      const result = await register({
         name: regName.trim(),
         email: regEmail.trim(),
         password: regPassword,
         avatar: getInitials(regName),
         avatarUrl,
       })
-      setRegLoading(false)
       if (!result.success) {
         setRegError(result.error || "Erro ao criar conta.")
         setStep("register-info")
       }
-    }, 600)
+    } finally {
+      setRegLoading(false)
+    }
   }
 
   // ================================================
